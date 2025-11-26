@@ -106,6 +106,9 @@ class Map:
     def is_trap(self, p: Point) -> bool:
         return any(t.pos == p for t in self.traps)
 
+    def is_food(self, p: Point) -> bool:
+        return any(f.pos == p for f in self.foods)
+
     def get_food_at(self, p: Point) -> Optional[Food]:
         for f in self.foods:
             if f.pos == p:

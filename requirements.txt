@@ -1,2 +1,5 @@
+future==1.0.0
+numpy==2.3.4
 pygame==2.6.1
 thorpy==2.1.12
+tk==0.1.0
