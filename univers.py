@@ -2,13 +2,15 @@ from dataclasses import dataclass
 from typing import List, Dict, Optional
 from enum import Enum
 
-@dataclass(frozen=True) # le param frozen sert a rendre les points immutables et leve une erreur si ils changent, pratique pour les logs
+
+@dataclass(frozen=True)
 class Point:
     x: int
     y: int
+
     def clamp(self, w: int, h: int) -> "Point":
-        cx = max(0, min(self.x, w -1 ))
-        cy = max(0, min(self.y, h -1 ))
+        cx = max(0, min(self.x, w - 1))
+        cy = max(0, min(self.y, h - 1))
         return Point(cx, cy)
 
 
@@ -22,11 +24,11 @@ class Time:
     def tick(self, dt: int = 1):
         self.current += dt
 
+
 class Movement:
     """
     Représente la vitesse / comportement de déplacement.
-    velocity: nombre d'unités de déplacement par case (M) en unité de temps (S)
-    Ici on stocke ticks_per_move combien d'unités de temps pour faire 1 case
+    Ici on stocke ticks_per_move = combien d'unités de temps pour faire 1 case.
     """
     DIR_R = (1, 0)
     DIR_L = (-1, 0)
@@ -39,26 +41,28 @@ class Movement:
             raise ValueError("ticks_per_move must be > 0")
         self.ticks_per_move = ticks_per_move
 
+
 class Fov:
-    # Un champs de vision, nombre de case qu’elles peuvent voir (détecter les objets)
-    def __init__(self, radius):
+    # Un champs de vision, nombre de cases qu’elles peuvent voir (détecter les objets)
+    def __init__(self, radius: int):
         if radius < 0:
-            raise ValueError('fov value must be >= 0')
+            raise ValueError("fov value must be >= 0")
         self.radius = radius
 
 
 class MapObject:
-    """Base class for objects"""
+    """Base class pour les objets sur la carte."""
     def __init__(self, pos: Point):
         self.pos = pos
 
 
 class Wall(MapObject):
-    """infrachissable"""
+    """Mur infranchissable"""
     pass
 
 
 class Trap(MapObject):
+    """Zone mortelle"""
     pass
 
 
@@ -72,15 +76,17 @@ class Food(MapObject):
 
 
 class Nest(MapObject):
-    """Le nid : stocke de la nourriture, nombre de fourmis prêtes à sortir, etc."""
+    """Le nid : stocke de la nourriture, limite de fourmis dehors, etc."""
     def __init__(self, pos: Point, capacity_outside: int = 10):
         super().__init__(pos)
         self.capacity_outside = capacity_outside
         self.food_stored = 0
+        # On pourrait ajouter plus tard des listes de fourmis "en attente", etc.
+
 
 class Map:
     """
-    Contient walls, traps, foods, nest
+    Contient walls, traps, foods, nest, et les cartes de phéromones.
     """
     def __init__(self, width: int, height: int):
         if width <= 0 or height <= 0:
@@ -92,8 +98,8 @@ class Map:
         self.foods: List[Food] = []
         self.nest: Nest
 
-        # Q-tables / phéromones : deux cartes (vers nourriture, vers nid)
-        # On utilise dictionnaires (Point -> value) pour stocker uniquement cases non nulles
+        # Phéromones : deux cartes (vers nourriture, vers nid)
+        # On utilise dict[Point, float] pour stocker uniquement les cases non nulles
         self.pheromone_to_food: Dict[Point, float] = {}
         self.pheromone_to_nest: Dict[Point, float] = {}
 
@@ -115,11 +121,15 @@ class Map:
                 return f
         return None
 
-    def decay_pheromones(self, decay_rate: float = 0.01):
+    def total_food_amount(self) -> int:
+        """Quantité totale de nourriture restante sur la carte."""
+        return sum(f.qte for f in self.foods)
+
+    def decay_pheromones(self, decay_rate: float = 0.02):
         """
-        Appliquer la dissipation d'1% par tour
+        Appliquer la dissipation (par défaut 2% par tour).
         """
-        def apply_decay(d):
+        def apply_decay(d: Dict[Point, float]):
             to_delete = []
             for pos, val in d.items():
                 new_val = val * (1 - decay_rate)
@@ -133,8 +143,9 @@ class Map:
         apply_decay(self.pheromone_to_food)
         apply_decay(self.pheromone_to_nest)
 
+
 class QParams:
-    def __init__(self, alpha: float = 0.1, gamma: float = 0.9, epsilon: float = 0.1):
+    def __init__(self, alpha: float = 0.3, gamma: float = 0.9, epsilon: float = 0.2):
         self.alpha = alpha
         self.gamma = gamma
         self.epsilon = epsilon
@@ -142,13 +153,13 @@ class QParams:
 
 class Ant:
     def __init__(
-            self,
-            pos: Point,
-            ticks_per_move: int,
-            fov_radius: int,
-            food_max_load: int,
-            category: str = "generic",
-            qparams: Optional[QParams] = None
+        self,
+        pos: Point,
+        ticks_per_move: int,
+        fov_radius: int,
+        food_max_load: int,
+        category: str = "generic",
+        qparams: Optional[QParams] = None
     ):
         self.position: Point = pos
         self.movement: Movement = Movement(ticks_per_move)
@@ -157,8 +168,7 @@ class Ant:
         self.food_load: int = 0
         self.category: str = category
         self.qparams: QParams = qparams or QParams()
-        self._ticks_until_move = 0 # internal timing: ticks until next allowed move
-
+        self._ticks_until_move = 0  # cooldown interne
 
     def can_move(self) -> bool:
         return self._ticks_until_move <= 0
@@ -167,7 +177,7 @@ class Ant:
         self._ticks_until_move = self.movement.ticks_per_move
 
     def tick(self, dt: int = 1):
-        self._ticks_until_move = max(0, self._ticks_until_move - dt) # appeler t pour decrmenter le cooldown
+        self._ticks_until_move = max(0, self._ticks_until_move - dt)
 
     def pick_food(self, amount: int) -> int:
         space = self.food_max_load - self.food_load
@@ -180,25 +190,29 @@ class Ant:
         self.food_load = 0
         return q
 
+
 class AntState(Enum):
     SEARCHING_FOOD = 1
     RETURNING_NEST = 2
 
+
 class AntMod(Ant):
     def __init__(
-            self,
-            pos: Point,
-            ticks_per_move: int,
-            fov_radius: int,
-            food_max_load: int,
-            category: str = "new born"
+        self,
+        pos: Point,
+        ticks_per_move: int,
+        fov_radius: int,
+        food_max_load: int,
+        category: str = "new born",
+        qparams: Optional[QParams] = None
     ):
         super().__init__(
             pos,
             ticks_per_move,
             fov_radius,
             food_max_load,
-            category
+            category,
+            qparams=qparams
         )
         self.state: AntState = AntState.SEARCHING_FOOD if self.food_load == 0 else AntState.RETURNING_NEST
 
@@ -213,22 +227,42 @@ class AntCategory(Ant):
 
     @staticmethod
     def exploratrice(pos: Point) -> AntMod:
-        return AntMod(pos=pos, ticks_per_move=5, fov_radius=1, food_max_load=10, category="exploratrice")
+        return AntMod(
+            pos=pos,
+            ticks_per_move=5,
+            fov_radius=1,
+            food_max_load=10,
+            category="exploratrice",
+            qparams=QParams(alpha=0.3, gamma=0.9, epsilon=0.3)
+        )
 
     @staticmethod
     def combattante(pos: Point) -> AntMod:
-        return AntMod(pos=pos, ticks_per_move=5, fov_radius=1, food_max_load=10, category="combattante")
+        return AntMod(
+            pos=pos,
+            ticks_per_move=5,
+            fov_radius=1,
+            food_max_load=10,
+            category="combattante",
+            qparams=QParams(alpha=0.3, gamma=0.9, epsilon=0.2)
+        )
 
     @staticmethod
     def recolteuse(pos: Point) -> AntMod:
-        return AntMod(pos=pos, ticks_per_move=10, fov_radius=0, food_max_load=100, category="recolteuse")
+        return AntMod(
+            pos=pos,
+            ticks_per_move=10,
+            fov_radius=0,
+            food_max_load=100,
+            category="recolteuse",
+            qparams=QParams(alpha=0.2, gamma=0.95, epsilon=0.1)
+        )
 
 
 class Pheromone:
     """
     Gestion simplifiée des contributions de Q-learning (phéromones) :
-    On stocke modifications temporaires pendant un tour, puis on applique la somme
-    dissipation déjà gérée par Map.decay_pheromones
+    On stocke des deltas pendant un tour, puis on applique la somme.
     """
     REWARD_FOOD = 1000.0
     REWARD_NEST = 1000.0
@@ -237,7 +271,7 @@ class Pheromone:
 
     def __init__(self, world: Map):
         self.world = world
-        self.delta_food: Dict[Point, float] = {} # logs des maj des pos
+        self.delta_food: Dict[Point, float] = {}
         self.delta_nest: Dict[Point, float] = {}
 
     def add_delta(self, pos: Point, amount: float, towards: str = "food"):
@@ -250,7 +284,7 @@ class Pheromone:
             self.delta_nest[pos] = self.delta_nest.get(pos, 0.0) + amount
 
     def flush(self):
-        """Appliquer les deltas accumulés sur les cartes de phéromones du map."""
+        """Appliquer les deltas accumulés sur les cartes de phéromones de la Map."""
         for pos, val in self.delta_food.items():
             self.world.pheromone_to_food[pos] = self.world.pheromone_to_food.get(pos, 0.0) + val
         for pos, val in self.delta_nest.items():
