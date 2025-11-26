@@ -1,5 +1,9 @@
 import pygame
 import threading
+
+from numpy.ma.core import resize
+from pygame import RESIZABLE
+
 from smart_program import SimulationController
 
 pygame.init()
@@ -12,7 +16,7 @@ class MetaProgramConfig:
         self.controller = None
         self.config = None
         self.custom_speed = init_speed_given
-        self.screen = pygame.display.set_mode((800, 600))
+        self.screen = pygame.display.set_mode((800, 600), RESIZABLE)
         pygame.display.set_caption("Aifants - Config")
         self.clock = pygame.time.Clock()
         self.running = True
@@ -22,7 +26,7 @@ class MetaProgramConfig:
         self.controller.configure_world(**self.config)
         self.thread = threading.Thread(target=self.controller.run, daemon=True)
         self.thread.start()
-        self.screen = pygame.display.set_mode((1900, 1080))
+        self.screen = pygame.display.set_mode((1900, 1080), RESIZABLE)
         pygame.display.set_caption("Aifants - interface pro gaming")
         self.running = True
         while self.running:

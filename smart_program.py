@@ -1,12 +1,16 @@
+import numpy as np
 import random
 import time
 import threading
-from univers import Map, Point, Nest, Food, Trap, Wall, Pheromone, AntCategory
+from univers import Map, Point, Nest, Food, Trap, Wall, Pheromone, AntCategory, AntState
+
 
 class SimulationController:
     """
     Endpoint entre la GUI et le moteur logique.
     """
+    ACTIONS = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+
     def __init__(self, custom_speed: float):
         print(f"[SimulationController] __init__ speed={custom_speed}")
         self.running = False
@@ -16,6 +20,7 @@ class SimulationController:
         self.pheromone = None
         self.ants = []
         self.lock = threading.Lock()
+        self.q_table = {}
 
     def configure_world(self, width:int, height:int, food_sources:int, traps:int, walls:int, nb_ant_explo:int, nb_ant_recol:int, nb_ant_comba:int):
         """default value ex: 128, 64, 10, 20, 100, 6, 6, 2"""
@@ -82,44 +87,65 @@ class SimulationController:
             self.world = None
             self.ants.clear()
             self.pheromone = None
+            self.q_table.clear()
             print("[reset] Reset complete")
 
-    def step(self):
-        """TODO: QLEARNING de qualité française"""
-        if not self.world:
-            print("[step] No world configured, skipping step")
-            return
-        print(f"[step] Starting step with {len(self.ants)} ants")
-        for idx, ant in enumerate(self.ants):
-            try:
-                print(f"[step][ant #{idx}] before tick: pos={ant.position}, moving_cooldown={getattr(ant, 'moving_cooldown', 'N/A')}")
-                ant.tick(1)
-                print(f"[step][ant #{idx}] after tick: pos={ant.position}")
-                if ant.can_move():
-                    dx, dy = random.choice([(1,0), (-1,0), (0,1), (0,-1)])
-                    print(f"[step][ant #{idx}] can_move -> chosen delta=({dx},{dy})")
-                    np = Point(ant.position.x + dx, ant.position.y + dy).clamp(self.world.width, self.world.height)
-                    if np.x != ant.position.x + dx or np.y != ant.position.y + dy:
-                        print(f"[step][ant #{idx}] clamped to {np}")
-                    if self.world.is_wall(np):
-                        print(f"[step][ant #{idx}] blocked by wall at {np}")
-                    elif self.world.is_trap(np):
-                        print(f"[step][ant #{idx}] would enter trap at {np} -> move cancelled")
-                    else:
-                        ant.position = np
-                        print(f"[step][ant #{idx}] moved to {ant.position}")
-                    ant.start_move_cooldown()
-                    print(f"[step][ant #{idx}] started move cooldown")
-                else:
-                    print(f"[step][ant #{idx}] cannot move this tick")
-            except Exception as e:
-                print(f"[step][ant #{idx}] Exception during step: {e}")
+    def get_state(self, ant):
+        return ant.position.x, ant.position.y
 
-        try:
-            self.world.decay_pheromones()
-            print("[step] pheromones decayed")
-        except Exception as e:
-            print(f"[step] Exception while decaying pheromones: {e}")
+    def choose_action(self, ant):
+        state = self.get_state(ant)
+        if state not in self.q_table:
+            self.q_table[state] = [0.0 for _ in self.ACTIONS]
+        epsilon = 0.1
+        if np.random.rand() < epsilon:
+            return np.random.randint(len(self.ACTIONS))  # exploration
+        else:
+            return int(np.argmax(self.q_table[state]))
+
+    def update_q(self, state, action_idx, reward, next_state):
+        if next_state not in self.q_table:
+            self.q_table[next_state] = [0.0 for _ in self.ACTIONS]
+        alpha = 0.5 #TODO: doit etre modulable
+        gamma = 0.9 # idem
+        best_next = max(self.q_table[next_state])
+        self.q_table[state][action_idx] += alpha * (reward + gamma * best_next - self.q_table[state][action_idx])
+
+    def step(self):
+        if not self.world:
+            return
+
+        for ant in self.ants:
+            ant.tick(1)
+
+            if not ant.can_move():
+                continue
+
+            state = self.get_state(ant)
+            action_idx = self.choose_action(ant)
+            dx, dy = self.ACTIONS[action_idx]
+            next_pos = Point(ant.position.x + dx, ant.position.y + dy).clamp(self.world.width, self.world.height)
+
+            # calcul reward
+            if self.world.is_food(next_pos):
+                reward = Pheromone.REWARD_FOOD
+            elif self.world.nest and (next_pos.x == self.world.nest.pos.x and next_pos.y == self.world.nest.pos.y):
+                reward = Pheromone.REWARD_NEST
+            elif self.world.is_trap(next_pos):
+                reward = Pheromone.REWARD_TRAP
+                next_pos = ant.position
+            else:
+                reward = Pheromone.REWARD_OTHER
+
+            # update Q
+            next_state = (next_pos.x, next_pos.y)
+            self.update_q(state, action_idx, reward, next_state)
+
+            ant.position = next_pos
+            ant.start_move_cooldown()
+
+        # diffusion phéromones
+        self.world.decay_pheromones()
 
     def run(self):
         """Boucle moteur thread séparé"""
